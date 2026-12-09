@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { Pager } from '../components/Pager'
 import { Spinner } from '../components/Spinner'
+import { TripsOnMap } from '../components/TripsOnMap'
 import { formatRange, todayIso } from '../lib/dates'
 import { parsePage, totalPages } from '../lib/search'
 import { countMyTrips, listMyTrips, type TripsTab } from '../lib/trips'
@@ -18,6 +19,7 @@ export function TripsPage() {
   const userId = user!.id
   usePageTitle('My trips')
   const [params, setParams] = useSearchParams()
+  const onMap = params.get('show') === 'map'
   const tab: TripsTab = params.get('show') === 'past' ? 'past' : 'upcoming'
   const page = parsePage(params.get('page'))
   const today = todayIso()
@@ -27,6 +29,7 @@ export function TripsPage() {
     queryKey: ['trips', userId, tab, page, today],
     queryFn: () => listMyTrips({ userId, tab, page, today }),
     placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[2] === tab ? previous : undefined),
+    enabled: !onMap,
   })
 
   function go(nextTab: TripsTab, nextPage = 1) {
@@ -42,36 +45,41 @@ export function TripsPage() {
   return (
     <div>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold">My trips</h1>
+        <h1 className="page-title">My trips</h1>
         <Link to="/trips/new" className="btn btn-primary">
           Add trip
         </Link>
       </div>
 
       {!noTripsAtAll && (
-        <nav aria-label="Which trips to show" className="mb-4 flex gap-2 border-b border-stone-300">
+        <nav aria-label="Which trips to show" className="tabs">
           {TABS.map((t) => (
             <Link
               key={t.id}
               to={t.id === 'past' ? '/trips?show=past' : '/trips'}
-              aria-current={tab === t.id ? 'page' : undefined}
-              className="-mb-px inline-flex min-h-11 items-center border-b-2 border-transparent px-3 text-stone-600 hover:text-stone-900 aria-[current=page]:border-amber-800 aria-[current=page]:font-semibold aria-[current=page]:text-amber-900"
+              aria-current={!onMap && tab === t.id ? 'page' : undefined}
+              className="tab"
             >
               {t.label}
               {counts.data ? ` (${counts.data[t.id]})` : ''}
             </Link>
           ))}
+          <Link to="/trips?show=map" aria-current={onMap ? 'page' : undefined} className="tab">
+            Map
+          </Link>
         </nav>
       )}
 
-      {isPending && <Spinner />}
+      {onMap && !noTripsAtAll && <TripsOnMap mine userId={userId} />}
+
+      {!onMap && isPending && <Spinner />}
       {error && (
         <p role="alert" className="text-red-700">
           Could not load your trips: {error.message}
         </p>
       )}
       {noTripsAtAll && <p className="empty">No trips yet. Plan your first one with &ldquo;Add trip&rdquo;.</p>}
-      {!noTripsAtAll && data && data.trips.length === 0 && (
+      {!onMap && !noTripsAtAll && data && data.trips.length === 0 && (
         <p className="empty">
           {page > 1 ? `There is no page ${page}. ` : tab === 'upcoming' ? 'Nothing coming up. ' : 'No past trips. '}
           {page > 1 ? (
@@ -89,9 +97,9 @@ export function TripsPage() {
         </p>
       )}
       <ul aria-busy={isPlaceholderData} className={`space-y-3 ${isPlaceholderData ? 'opacity-60' : ''}`}>
-        {data?.trips.map((t) => (
+        {!onMap && data?.trips.map((t) => (
           <li key={t.id}>
-            <Link to={`/trips/${t.id}`} className="card block p-4 hover:border-amber-700">
+            <Link to={`/trips/${t.id}`} className="card card-link block p-4">
               <div className="flex items-start justify-between gap-2">
                 <h2 className="min-w-0 font-semibold break-words">{t.name}</h2>
                 {t.is_public && <span className="badge-public">Public</span>}
@@ -103,7 +111,7 @@ export function TripsPage() {
           </li>
         ))}
       </ul>
-      {data && data.trips.length > 0 && <Pager page={page} pages={totalPages(data.count)} onPage={(p) => go(tab, p)} />}
+      {!onMap && data && data.trips.length > 0 && <Pager page={page} pages={totalPages(data.count)} onPage={(p) => go(tab, p)} />}
     </div>
   )
 }

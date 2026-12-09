@@ -1,6 +1,7 @@
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { useEffect, useRef } from 'react'
+import { KENYA_CENTER, KENYA_ZOOM, TILE_OPTIONS, TILE_URL } from '../lib/kenya'
 
 interface Props {
   /** The stop's current position, if it has one. */
@@ -31,11 +32,8 @@ export default function PinPicker({ value, near, label, onChange }: Props) {
   useEffect(() => {
     if (!container.current) return
     const start = value ?? near
-    const m = L.map(container.current, { scrollWheelZoom: false }).setView(start ? [start.lat, start.lng] : [0, 20], start ? (value ? 13 : 9) : 2)
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    }).addTo(m)
+    const m = L.map(container.current, { scrollWheelZoom: false }).setView(start ? [start.lat, start.lng] : KENYA_CENTER, start ? (value ? 13 : 9) : KENYA_ZOOM)
+    L.tileLayer(TILE_URL, TILE_OPTIONS).addTo(m)
     m.on('click', (e) => emit.current(round(e.latlng.lat), round(e.latlng.wrap().lng)))
     map.current = m
     return () => {

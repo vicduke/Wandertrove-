@@ -6,6 +6,7 @@ import { Pager } from '../components/Pager'
 import { PostTrip } from '../components/PostTrip'
 import { PublicTripList } from '../components/PublicTripList'
 import { Spinner } from '../components/Spinner'
+import { TripsOnMap } from '../components/TripsOnMap'
 import { isIsoDate } from '../lib/dates'
 import { parsePage, parseSort, SORT_LABELS, SORTS, totalPages, type Sort } from '../lib/search'
 import { listPublicTrips } from '../lib/trips'
@@ -19,6 +20,8 @@ interface Filters {
   /** Only people I am connected with. */
   mine: boolean
   page: number
+  /** Trips as a list (the feed) or as pins on a map. */
+  view: 'list' | 'map'
 }
 
 export function ExplorePage() {
@@ -34,6 +37,7 @@ export function ExplorePage() {
     to: isIsoDate(to) ? to : null,
     mine: !!user && params.get('show') === 'connections',
     page: parsePage(params.get('page')),
+    view: params.get('view') === 'map' ? 'map' : 'list',
   }
   const { q: query, sort, page } = filters
   usePageTitle(query ? `Trips matching "${query}"` : 'Explore trips')
@@ -43,6 +47,7 @@ export function ExplorePage() {
     queryKey: ['explore', filters, user?.id ?? null],
     queryFn: () => listPublicTrips({ query, page, sort, from: filters.from, to: filters.to, connectionsOnly: filters.mine }),
     placeholderData: (previous) => previous,
+    enabled: filters.view === 'list',
   })
 
   /** Change some filters. Anything except a page change goes back to page 1. */
@@ -55,6 +60,7 @@ export function ExplorePage() {
     if (next.to) p.set('to', next.to)
     if (next.mine) p.set('show', 'connections')
     if (next.page > 1) p.set('page', String(next.page))
+    if (next.view === 'map') p.set('view', 'map')
     setParams(p)
   }
 
@@ -64,9 +70,18 @@ export function ExplorePage() {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold">Explore trips</h1>
+      <h1 className="page-title">Explore trips</h1>
       <p className="mb-4 text-stone-600">Trips people have posted. Like them, comment, share them, or post your own.</p>
       {user && <PostTrip userId={user.id} />}
+      <nav aria-label="How to show the trips" className="tabs">
+        <button type="button" aria-current={filters.view === 'list' ? 'page' : undefined} onClick={() => go({ view: 'list', page })} className="tab cursor-pointer">
+          List
+        </button>
+        <button type="button" aria-current={filters.view === 'map' ? 'page' : undefined} onClick={() => go({ view: 'map' })} className="tab cursor-pointer">
+          Map
+        </button>
+      </nav>
+      {filters.view === 'map' ? <TripsOnMap mine={false} userId={user?.id ?? null} /> : <>
       <SearchForm query={query} onSearch={(q) => go({ q })} />
 
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -130,6 +145,7 @@ export function ExplorePage() {
 
       {data && <PublicTripList trips={data.trips} busy={isPlaceholderData} />}
       {!empty && <Pager page={page} pages={pages} onPage={(p) => go({ page: p })} />}
+      </>}
     </div>
   )
 }

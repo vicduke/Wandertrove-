@@ -20,7 +20,7 @@ export class ErrorBoundary extends Component<Props, { failed: boolean }> {
     if (!this.state.failed) return this.props.children
     return (
       <div role="alert" className="mt-8 text-center">
-        <h1 className="text-2xl font-bold">Something went wrong</h1>
+        <h1 className="page-title">Something went wrong</h1>
         <p className="mt-2 text-stone-600">This page hit an unexpected problem. Your saved trips are safe.</p>
         <button type="button" onClick={() => window.location.reload()} className="btn btn-primary mt-4">
           Reload the page

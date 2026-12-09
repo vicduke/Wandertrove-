@@ -20,7 +20,7 @@ export function SharedTripPage() {
   if (!trip) {
     return (
       <div className="mt-8 text-center">
-        <h1 className="text-2xl font-bold">This share link does not work</h1>
+        <h1 className="page-title">This share link does not work</h1>
         <p className="mt-2 text-stone-600">The owner may have turned it off, or the link may be incomplete.</p>
         <Link to="/" className="link mt-4 inline-block">
           Back to home

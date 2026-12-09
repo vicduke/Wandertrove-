@@ -5,8 +5,15 @@ import type { PersistQueryClientProviderProps } from '@tanstack/react-query-pers
 const WEEK = 7 * 24 * 60 * 60 * 1000
 
 export const queryClient = new QueryClient({
-  // Keep fetched data for a week so saved trips can be shown again when there is no connection.
-  defaultOptions: { queries: { gcTime: WEEK } },
+  defaultOptions: {
+    queries: {
+      // Keep fetched data for a week so saved trips can be shown again when there is no connection.
+      gcTime: WEEK,
+      // What was fetched in the last half minute is shown as it is, without asking the server again.
+      // Older data is still shown at once, and quietly refreshed behind it.
+      staleTime: 30_000,
+    },
+  },
 })
 
 const STORAGE_KEY = 'wandertrove-saved-trips'
@@ -20,9 +27,9 @@ export const persistOptions: PersistQueryClientProviderProps['persistOptions'] =
   persister: createSyncStoragePersister({ storage: typeof window === 'undefined' ? undefined : window.localStorage, key: STORAGE_KEY }),
   maxAge: WEEK,
   // Change this when the shape of saved data changes, to throw old copies away.
-  buster: 'v1',
+  buster: 'v2',
   dehydrateOptions: {
-    shouldDehydrateQuery: (query) => query.state.status === 'success' && (query.queryKey[0] === 'trips' || query.queryKey[0] === 'trip'),
+    shouldDehydrateQuery: (query) => query.state.status === 'success' && ['trips', 'trip', 'explore'].includes(String(query.queryKey[0])),
   },
 }
 

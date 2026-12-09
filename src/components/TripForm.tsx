@@ -4,13 +4,23 @@ import { CSS } from '@dnd-kit/utilities'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { lazy, Suspense, useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react'
 import { useFieldArray, useForm, useWatch } from 'react-hook-form'
-import { findPlace } from '../lib/geocode'
-import { EMPTY_STOP, MAX_STOPS, STOP_TYPES, STOP_TYPE_LABELS, tripSchema, type TripFormValues } from '../lib/schemas'
+import { formatKm } from '../lib/distance'
+import { findPlace, shortPlaceName } from '../lib/geocode'
+import { buildRoute } from '../lib/route'
+import { EMPTY_POINT, EMPTY_STOP, isPresetStopType, MAX_DAY, MAX_STOPS, STOP_TYPE_MAX, STOP_TYPES, STOP_TYPE_LABELS, tripDays, tripSchema, type TripFormValues } from '../lib/schemas'
 import { Field } from './Field'
 import { Spinner } from './Spinner'
+import { StopPhotos } from './StopPhotos'
 
 // Leaflet is only downloaded when someone opens the map to place a pin.
 const PinPicker = lazy(() => import('./PinPicker'))
+const StopMap = lazy(() => import('./StopMap'))
+
+/** The select's value that means "I will type my own type". Never saved. */
+const CUSTOM = '__custom__'
+
+/** A place in the form that can be put on the map: the start, the end, or a stop (by its form id). */
+type PlacePath = 'start' | 'end' | `stops.${number}`
 
 const EMPTY: TripFormValues = {
   name: '',
@@ -19,6 +29,8 @@ const EMPTY: TripFormValues = {
   endDate: '',
   notes: '',
   isPublic: false,
+  start: { ...EMPTY_POINT },
+  end: { ...EMPTY_POINT },
   stops: [],
 }
 
@@ -60,13 +72,15 @@ export function TripForm({ initialValues = EMPTY, submitLabel, onSubmit, serverE
   } = useForm<TripFormValues>({ resolver: zodResolver(tripSchema), defaultValues: initialValues })
   const { fields, append, remove, move } = useFieldArray({ control, name: 'stops' })
   const stops = useWatch({ control, name: 'stops' })
-  const [startDate, endDate] = useWatch({ control, name: ['startDate', 'endDate'] })
+  const [startDate, endDate, startPoint, endPoint] = useWatch({ control, name: ['startDate', 'endDate', 'start', 'end'] })
 
   const [lookups, setLookups] = useState<Record<string, Lookup>>({})
   /** The stop whose "place by hand" map is open. Only one at a time. */
   const [pickerFor, setPickerFor] = useState<string | null>(null)
-  /** Stops whose day / note / link fields have been opened by hand. */
+  /** Stops whose day / note fields have been opened by hand. */
   const [detailsOpen, setDetailsOpen] = useState<Record<string, boolean>>({})
+  /** Stops where "type my own" was chosen (a stop whose saved type is not ready-made counts too). */
+  const [customType, setCustomType] = useState<Record<string, boolean>>({})
   // Read out by screen readers when stops are added, moved, removed or found on the map.
   const [announcement, setAnnouncement] = useState('')
   const list = useRef<HTMLFieldSetElement>(null)
@@ -127,60 +141,159 @@ export function TripForm({ initialValues = EMPTY, submitLabel, onSubmit, serverE
     focusNext.current = () => addButton.current?.focus()
   }
 
-  function setPin(i: number, lat: number | null, lng: number | null) {
-    setValue(`stops.${i}.lat`, lat, { shouldDirty: true })
-    setValue(`stops.${i}.lng`, lng, { shouldDirty: true })
+  /** Where a place lives in the form right now. Stops are looked up by id because they can be re-ordered. */
+  function pathOf(key: string): PlacePath | null {
+    if (key === 'start' || key === 'end') return key
+    const index = ids.current.indexOf(key)
+    return index === -1 ? null : `stops.${index}`
   }
 
-  async function onFind(i: number) {
-    const id = fields[i].id
-    const name = getValues(`stops.${i}.name`).trim()
+  function placeLabel(key: string): string {
+    if (key === 'start') return 'The start point'
+    if (key === 'end') return 'The end point'
+    const index = ids.current.indexOf(key)
+    return index === -1 ? 'The stop' : stopLabel(index)
+  }
+
+  function setPin(path: PlacePath, lat: number | null, lng: number | null) {
+    setValue(`${path}.lat`, lat, { shouldDirty: true })
+    setValue(`${path}.lng`, lng, { shouldDirty: true })
+  }
+
+  async function onFind(key: string) {
+    const before = pathOf(key)
+    if (!before) return
+    const name = getValues(`${before}.name`).trim()
     if (!name) {
-      setLookups((l) => ({ ...l, [id]: { busy: false, ok: false, text: 'Name the stop first, then find it on the map.' } }))
+      setLookups((l) => ({ ...l, [key]: { busy: false, ok: false, text: 'Type a name first, then find it on the map.' } }))
       return
     }
-    setLookups((l) => ({ ...l, [id]: { busy: true } }))
+    setLookups((l) => ({ ...l, [key]: { busy: true } }))
     let result: Lookup
     try {
-      const place = await findPlace(name, getValues('location'))
-      // The list may have been re-ordered while we waited, so look the stop up again by its id.
-      const index = ids.current.indexOf(id)
-      if (index === -1) return
+      // Stops are searched within the trip's location; the start and end may be somewhere else entirely.
+      const place = await findPlace(name, key === 'start' || key === 'end' ? '' : getValues('location'))
+      // The list may have been re-ordered while we waited, so look the place up again.
+      const path = pathOf(key)
+      if (!path) return
       if (place) {
-        setPin(index, place.lat, place.lng)
-        result = { busy: false, ok: true, text: `Found: ${place.label || name}` }
+        setPin(path, place.lat, place.lng)
+        // Put a short, recognisable name in the box: the first two parts of what the map found.
+        const short = shortPlaceName(place.label)
+        if (short) setValue(`${path}.name`, short, { shouldDirty: true, shouldValidate: true })
+        result = { busy: false, ok: true, text: `Found: ${short || name}` }
       } else {
         result = { busy: false, ok: false, text: `Could not find "${name}". Try a fuller name, or place it on the map by hand.` }
       }
     } catch (e) {
       result = { busy: false, ok: false, text: e instanceof Error ? e.message : 'The map search failed. Try again.' }
     }
-    setLookups((l) => ({ ...l, [id]: result }))
+    setLookups((l) => ({ ...l, [key]: result }))
     setAnnouncement(result.text)
   }
 
-  function onPlaced(id: string, lat: number, lng: number) {
-    const index = ids.current.indexOf(id)
-    if (index === -1) return
-    setPin(index, lat, lng)
-    setLookups((l) => ({ ...l, [id]: { busy: false, ok: true, text: 'Placed by hand.' } }))
-    setAnnouncement(`${stopLabel(index)} placed on the map.`)
+  function onPlaced(key: string, lat: number, lng: number) {
+    const path = pathOf(key)
+    if (!path) return
+    setPin(path, lat, lng)
+    setLookups((l) => ({ ...l, [key]: { busy: false, ok: true, text: 'Placed by hand.' } }))
+    setAnnouncement(`${placeLabel(key)} placed on the map.`)
   }
 
-  function onUnpin(i: number) {
-    setPin(i, null, null)
-    setLookups((l) => ({ ...l, [fields[i].id]: { busy: false, ok: true, text: 'Taken off the map.' } }))
-    setAnnouncement(`${stopLabel(i)} taken off the map.`)
+  function onUnpin(key: string) {
+    const path = pathOf(key)
+    if (!path) return
+    setPin(path, null, null)
+    setLookups((l) => ({ ...l, [key]: { busy: false, ok: true, text: 'Taken off the map.' } }))
+    setAnnouncement(`${placeLabel(key)} taken off the map.`)
+  }
+
+  const days = tripDays(startDate, endDate)
+  // The route as it stands, for the preview map at the bottom.
+  const route = buildRoute(startPoint, stops ?? [], endPoint)
+  const mapPoints = route.points
+
+  /** The "Find on map / Place by hand / Unpin" buttons and status line shared by the start, the end and every stop. */
+  function mapControls(key: string, what: string, position: { lat: number; lng: number } | null, near: { lat: number; lng: number } | null, pickerLabel: string, extra?: ReactNode) {
+    const lookup = lookups[key]
+    const picking = pickerFor === key
+    return (
+      <>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="button" disabled={lookup?.busy} onClick={() => onFind(key)} aria-label={`Find ${what} on the map`} className="btn btn-sm btn-secondary">
+            {lookup?.busy ? 'Searching...' : position ? 'Find again' : 'Find on map'}
+          </button>
+          <button
+            type="button"
+            aria-expanded={picking}
+            onClick={() => setPickerFor(picking ? null : key)}
+            aria-label={picking ? `Close the map for ${what}` : `Place ${what} by hand`}
+            className="btn btn-sm btn-secondary"
+          >
+            {picking ? 'Close map' : position ? 'Adjust pin' : 'Place by hand'}
+          </button>
+          {position && (
+            <button type="button" onClick={() => onUnpin(key)} aria-label={`Unpin ${what}`} className="btn btn-sm btn-secondary">
+              Unpin
+            </button>
+          )}
+          {extra}
+        </div>
+        <p className={`mt-2 text-sm ${lookup && !lookup.busy && !lookup.ok ? 'text-red-700' : 'text-stone-600'}`}>
+          {lookup && !lookup.busy ? lookup.text : position ? 'On the map.' : 'Not on the map yet.'}
+        </p>
+        {picking && (
+          <Suspense fallback={<Spinner />}>
+            <PinPicker value={position} near={near} label={pickerLabel} onChange={(lat, lng) => onPlaced(key, lat, lng)} />
+          </Suspense>
+        )}
+      </>
+    )
+  }
+
+  const positionOf = (p: { lat: number | null; lng: number | null } | undefined) => (p?.lat != null && p?.lng != null ? { lat: p.lat, lng: p.lng } : null)
+  const lastStopPosition = [...(stops ?? [])].reverse().map(positionOf).find(Boolean) ?? null
+
+  function routePoint(key: 'start' | 'end') {
+    const title = key === 'start' ? 'Start point' : 'End point'
+    const what = key === 'start' ? 'the start point' : 'the end point'
+    const value = key === 'start' ? startPoint : endPoint
+    // Open the hand-placement map somewhere sensible: for the end, near the last stop or the start.
+    const near = key === 'end' ? (lastStopPosition ?? positionOf(startPoint)) : null
+    return (
+      <div className="card p-3">
+        <Field
+          label={title}
+          autoComplete="off"
+          placeholder={key === 'start' ? 'Where the trip sets off from' : 'Where the trip finishes'}
+          error={errors[key]?.name}
+          {...register(`${key}.name`)}
+        />
+        {mapControls(key, what, positionOf(value), near, value?.name?.trim() || what)}
+      </div>
+    )
   }
 
   return (
     <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-4">
       <Field label="Trip name" autoComplete="off" error={errors.name} {...register('name')} />
       <Field label="Location" autoComplete="off" error={errors.location} {...register('location')} />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Start date" type="date" error={errors.startDate} {...register('startDate')} />
-        <Field label="End date" type="date" error={errors.endDate} {...register('endDate')} />
+      <div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Start date" type="date" error={errors.startDate} {...register('startDate')} />
+          <Field label="End date" type="date" error={errors.endDate} {...register('endDate')} />
+        </div>
+        <p className="mt-1 text-sm text-stone-600">Dates are optional. Leave them empty to share a trip idea, and give each stop a day (Day 1, Day 2) instead.</p>
       </div>
+
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium">Route (optional)</legend>
+        <p className="text-sm text-stone-600">Say where the trip starts and ends to see the whole route on the map, with your stops in between.</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {routePoint('start')}
+          {routePoint('end')}
+        </div>
+      </fieldset>
 
       <div>
         <label htmlFor="notes" className="block text-sm font-medium">
@@ -207,15 +320,15 @@ export function TripForm({ initialValues = EMPTY, submitLabel, onSubmit, serverE
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={fields.map((f) => f.id)} strategy={verticalListSortingStrategy}>
             {fields.map((field, i) => {
-              const lookup = lookups[field.id]
               const stop = stops?.[i]
-              const position = stop?.lat != null && stop?.lng != null ? { lat: stop.lat, lng: stop.lng } : null
+              const position = positionOf(stop)
               const stopErrors = errors.stops?.[i]
-              const hasDetails = !!(stop?.stopDate || stop?.notes || stop?.url)
-              const showDetails = detailsOpen[field.id] ?? (hasDetails || !!(stopErrors?.stopDate || stopErrors?.notes || stopErrors?.url))
-              const picking = pickerFor === field.id
-              // Open the hand-placement map near the last stop before this one that has a position.
-              const near = (stops ?? []).slice(0, i).reverse().find((s) => s?.lat != null && s?.lng != null)
+              const hasDetails = !!(stop?.day || stop?.notes || stop?.photos?.length)
+              const showDetails = detailsOpen[field.id] ?? (hasDetails || !!(stopErrors?.day || stopErrors?.notes))
+              const typeValue = stop?.type ?? ''
+              const typingOwn = customType[field.id] ?? (typeValue !== '' && !isPresetStopType(typeValue))
+              // Open the hand-placement map near the last place before this one that has a position.
+              const near = (stops ?? []).slice(0, i).reverse().map(positionOf).find(Boolean) ?? positionOf(startPoint)
               return (
                 <SortableStop key={field.id} id={field.id}>
                   {(handle) => (
@@ -240,37 +353,47 @@ export function TripForm({ initialValues = EMPTY, submitLabel, onSubmit, serverE
                       <div className="grid gap-3 sm:grid-cols-[1fr_9rem]">
                         <Field label={`Stop ${i + 1} name`} autoComplete="off" error={stopErrors?.name} {...register(`stops.${i}.name`)} />
                         <div>
-                          <label htmlFor={`stops.${i}.type`} className="block text-sm font-medium">
+                          <label htmlFor={`stops.${i}.type-choice`} className="block text-sm font-medium">
                             Type
                           </label>
-                          <select id={`stops.${i}.type`} className="input" {...register(`stops.${i}.type`)}>
+                          <select
+                            id={`stops.${i}.type-choice`}
+                            className="input"
+                            value={typingOwn ? CUSTOM : typeValue}
+                            onChange={(e) => {
+                              const own = e.target.value === CUSTOM
+                              setCustomType((c) => ({ ...c, [field.id]: own }))
+                              // Choosing "Type my own" empties the box ready for typing.
+                              setValue(`stops.${i}.type`, own ? '' : e.target.value, { shouldDirty: true, shouldValidate: !own })
+                            }}
+                          >
                             {STOP_TYPES.map((t) => (
                               <option key={t} value={t}>
                                 {STOP_TYPE_LABELS[t]}
                               </option>
                             ))}
+                            <option value={CUSTOM}>Type my own...</option>
                           </select>
                         </div>
                       </div>
+                      {/* Always part of the form so the chosen type is saved; only shown for typing your own. */}
+                      <div hidden={!typingOwn} className="mt-3">
+                        <Field
+                          label={`Your own type for stop ${i + 1}`}
+                          autoComplete="off"
+                          maxLength={STOP_TYPE_MAX}
+                          placeholder="For example: Swimming, Viewpoint, Market"
+                          error={stopErrors?.type}
+                          {...register(`stops.${i}.type`)}
+                        />
+                      </div>
 
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        <button type="button" disabled={lookup?.busy} onClick={() => onFind(i)} aria-label={`Find stop ${i + 1} on the map`} className="btn btn-sm btn-secondary">
-                          {lookup?.busy ? 'Searching...' : position ? 'Find again' : 'Find on map'}
-                        </button>
-                        <button
-                          type="button"
-                          aria-expanded={picking}
-                          onClick={() => setPickerFor(picking ? null : field.id)}
-                          aria-label={picking ? `Close the map for stop ${i + 1}` : `Place stop ${i + 1} by hand`}
-                          className="btn btn-sm btn-secondary"
-                        >
-                          {picking ? 'Close map' : position ? 'Adjust pin' : 'Place by hand'}
-                        </button>
-                        {position && (
-                          <button type="button" onClick={() => onUnpin(i)} aria-label={`Unpin stop ${i + 1}`} className="btn btn-sm btn-secondary">
-                            Unpin
-                          </button>
-                        )}
+                      {mapControls(
+                        field.id,
+                        `stop ${i + 1}`,
+                        position,
+                        near,
+                        stop?.name?.trim() || `stop ${i + 1}`,
                         <button
                           type="button"
                           aria-expanded={showDetails}
@@ -279,28 +402,23 @@ export function TripForm({ initialValues = EMPTY, submitLabel, onSubmit, serverE
                           className="btn btn-sm btn-secondary"
                         >
                           {showDetails ? 'Hide details' : hasDetails ? 'Edit details' : 'Add details'}
-                        </button>
-                      </div>
-                      <p className={`mt-2 text-sm ${lookup && !lookup.busy && !lookup.ok ? 'text-red-700' : 'text-stone-600'}`}>
-                        {lookup && !lookup.busy ? lookup.text : position ? 'On the map.' : 'Not on the map yet.'}
-                      </p>
-
-                      {picking && (
-                        <Suspense fallback={<Spinner />}>
-                          <PinPicker
-                            value={position}
-                            near={near?.lat != null && near?.lng != null ? { lat: near.lat, lng: near.lng } : null}
-                            label={stop?.name?.trim() || `stop ${i + 1}`}
-                            onChange={(lat, lng) => onPlaced(field.id, lat, lng)}
-                          />
-                        </Suspense>
+                        </button>,
                       )}
 
                       {/* Kept in the page (just hidden) when closed, so what was typed is never lost. */}
                       <div hidden={!showDetails} className="mt-3 space-y-3 border-t border-stone-200 pt-3">
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <Field label={`Day of stop ${i + 1}`} type="date" min={startDate || undefined} max={endDate || undefined} error={stopErrors?.stopDate} {...register(`stops.${i}.stopDate`)} />
-                          <Field label={`Link for stop ${i + 1}`} type="url" inputMode="url" placeholder="https://" autoComplete="off" error={stopErrors?.url} {...register(`stops.${i}.url`)} />
+                        <div className="sm:max-w-xs">
+                          <Field
+                            label={`Day of stop ${i + 1}`}
+                            type="number"
+                            inputMode="numeric"
+                            min={1}
+                            max={days ?? MAX_DAY}
+                            placeholder="1"
+                            hint={days ? `Day 1 to ${days} of the trip.` : 'Which day of the trip: 1 for Day 1, 2 for Day 2.'}
+                            error={stopErrors?.day}
+                            {...register(`stops.${i}.day`)}
+                          />
                         </div>
                         <div>
                           <label htmlFor={`stops.${i}.notes`} className="block text-sm font-medium">
@@ -320,6 +438,7 @@ export function TripForm({ initialValues = EMPTY, submitLabel, onSubmit, serverE
                             </p>
                           )}
                         </div>
+                        <StopPhotos what={`stop ${i + 1}`} photos={stop?.photos ?? []} onChange={(photos) => setValue(`stops.${i}.photos`, photos, { shouldDirty: true })} />
                       </div>
                     </>
                   )}
@@ -333,10 +452,33 @@ export function TripForm({ initialValues = EMPTY, submitLabel, onSubmit, serverE
           Add stop
         </button>
         <p className="text-sm text-stone-600">
-          Put stops on the map to see the route and distances on the trip page. &ldquo;Find on map&rdquo; looks the name up on OpenStreetMap; &ldquo;Place by hand&rdquo; lets you
-          drop the pin yourself.
+          &ldquo;Find on map&rdquo; looks the name up on OpenStreetMap and fills in a short name for the place; &ldquo;Place by hand&rdquo; lets you drop the pin yourself.
         </p>
       </fieldset>
+
+      <section aria-labelledby="preview-h" className="space-y-2">
+        <h2 id="preview-h" className="text-sm font-medium">
+          Route so far
+        </h2>
+        {mapPoints.length === 0 ? (
+          <p className="empty text-sm">The map appears here once the start, the end or a stop is on the map.</p>
+        ) : (
+          <>
+            <Suspense fallback={<Spinner />}>
+              <StopMap stops={mapPoints} label="Map of the route so far" />
+            </Suspense>
+            <p data-route-summary className="text-sm text-stone-600">
+              {route.placed} of {route.places} {route.places === 1 ? 'place' : 'places'} on the map.
+              {mapPoints.length > 1 && (
+                <>
+                  {' '}
+                  About <strong>{formatKm(route.totalKm)}</strong> in total, in straight lines ({mapPoints.length - 1} {mapPoints.length === 2 ? 'leg' : 'legs'}). Roads will be longer.
+                </>
+              )}
+            </p>
+          </>
+        )}
+      </section>
 
       <label className="flex min-h-11 items-center gap-2 text-sm">
         <input type="checkbox" className="size-4" {...register('isPublic')} />

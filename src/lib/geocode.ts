@@ -10,6 +10,19 @@ export interface Place {
   label: string
 }
 
+/**
+ * The first two parts of a full place name: "Naivasha, Nakuru, Rift Valley, Kenya" -> "Naivasha, Nakuru".
+ * Enough to recognise the place without filling the box with its whole address.
+ */
+export function shortPlaceName(label: string): string {
+  const parts: string[] = []
+  for (const part of label.split(',').map((p) => p.trim())) {
+    if (part && !parts.some((p) => p.toLowerCase() === part.toLowerCase())) parts.push(part)
+    if (parts.length === 2) break
+  }
+  return parts.join(', ').slice(0, 255)
+}
+
 const ENDPOINT = 'https://nominatim.openstreetmap.org/search'
 const MIN_GAP_MS = 1100
 let lastCall = 0
@@ -32,12 +45,15 @@ export function parsePlace(results: unknown): Place | null {
   return { lat, lng, label: typeof first.display_name === 'string' ? first.display_name : '' }
 }
 
-async function search(query: string): Promise<Place | null> {
+/** The app is rolling out in Kenya, so places there are looked for first. */
+export const HOME_COUNTRY = 'ke'
+
+async function search(query: string, country?: string): Promise<Place | null> {
   const wait = lastCall + MIN_GAP_MS - Date.now()
   if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
   lastCall = Date.now()
 
-  const url = `${ENDPOINT}?${new URLSearchParams({ q: query, format: 'jsonv2', limit: '1' })}`
+  const url = `${ENDPOINT}?${new URLSearchParams({ q: query, format: 'jsonv2', limit: '1', ...(country ? { countrycodes: country } : {}) })}`
   let response: Response
   try {
     response = await fetch(url, { headers: { Accept: 'application/json' } })
@@ -48,10 +64,13 @@ async function search(query: string): Promise<Place | null> {
   return parsePlace(await response.json())
 }
 
-/** Find a stop on the map. Tries "stop, trip location" first, then the stop name alone. */
+/**
+ * Find a stop on the map. Looks in Kenya first ("stop, trip location", then the stop name alone),
+ * and only then anywhere in the world by the stop name.
+ */
 export async function findPlace(stopName: string, tripLocation = ''): Promise<Place | null> {
   const stop = stopName.trim()
   if (!stop) return null
   const full = placeQuery(stop, tripLocation)
-  return (await search(full)) ?? (full === stop ? null : await search(stop))
+  return (await search(full, HOME_COUNTRY)) ?? (full === stop ? null : await search(stop, HOME_COUNTRY)) ?? (await search(stop))
 }

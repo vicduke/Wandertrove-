@@ -1,5 +1,5 @@
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
-import { lazy } from 'react'
+import { lazy, useEffect } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthProvider'
 import { GuestRoute, ProtectedRoute } from './auth/ProtectedRoute'
@@ -24,7 +24,26 @@ const TripDetailPage = lazy(() => import('./pages/TripDetailPage').then((m) => (
 const TripsPage = lazy(() => import('./pages/TripsPage').then((m) => ({ default: m.TripsPage })))
 const UserPage = lazy(() => import('./pages/UserPage').then((m) => ({ default: m.UserPage })))
 
+/** Once the first screen is up and the browser is idle, fetch the screens people open next, so moving around is instant. */
+function useWarmScreens() {
+  useEffect(() => {
+    const warm = () => {
+      void import('./pages/ExplorePage')
+      void import('./pages/TripsPage')
+      void import('./pages/TripDetailPage')
+      void import('./pages/LoginPage')
+    }
+    if ('requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(warm, { timeout: 4000 })
+      return () => window.cancelIdleCallback(id)
+    }
+    const id = setTimeout(warm, 1500)
+    return () => clearTimeout(id)
+  }, [])
+}
+
 export default function App() {
+  useWarmScreens()
   return (
     <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
       <AuthProvider>

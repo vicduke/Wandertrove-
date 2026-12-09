@@ -4,7 +4,8 @@ export function formatDate(iso: string, locale?: string): string {
   return new Date(y, m - 1, d).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-export function formatRange(start: string, end: string, locale?: string): string {
+export function formatRange(start: string | null, end: string | null, locale?: string): string {
+  if (!start || !end) return 'No dates yet'
   return start === end ? formatDate(start, locale) : `${formatDate(start, locale)} - ${formatDate(end, locale)}`
 }
 
@@ -34,4 +35,10 @@ export function timeAgo(iso: string, now = new Date(), locale?: string): string 
   const days = Math.floor(hours / 24)
   if (days < 7) return `${days} d ago`
   return then.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+/** The calendar date of "day N" of a trip starting on the given date: day 1 is the start date itself. */
+export function dateOfDay(start: string, day: number): string {
+  const [y, m, d] = start.split('-').map(Number)
+  return todayIso(new Date(y, m - 1, d + day - 1))
 }

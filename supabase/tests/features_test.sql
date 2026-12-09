@@ -18,24 +18,37 @@ insert into auth.users (id, raw_user_meta_data) values
 -- ---------- stop details ----------
 select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
 select public.create_trip('Rift Valley weekend', 'Nakuru', '2027-01-10', '2027-01-12', 'private notes', false,
-  '[{"name":"Naivasha","type":"food","stop_date":"2027-01-10","notes":"Lunch by the lake","url":"https://example.com/lake"},
-    {"name":"Hidden_Falls 100%","type":"sight","stop_date":"","notes":"","url":""}]') as trip_id \gset
+  '[{"name":"Naivasha","type":"food","day":2,"notes":"Lunch by the lake"},
+    {"name":"Hidden_Falls 100%","type":"sight","day":"","notes":""}]', '{"name":" Nairobi ","lat":-1.286,"lng":36.817}', '{"name":"Nakuru town"}') as trip_id \gset
 select set_config('t.trip', :'trip_id', true);
-select pg_temp.expect('stop date, note and link saved',
-  (select stop_date = '2027-01-10' and notes = 'Lunch by the lake' and url = 'https://example.com/lake' from public.stop_points where name = 'Naivasha'));
+select pg_temp.expect('stop day and note saved',
+  (select day_number = 2 and notes = 'Lunch by the lake' from public.stop_points where name = 'Naivasha'));
 select pg_temp.expect('empty details are stored as nothing',
-  (select stop_date is null and notes is null and url is null from public.stop_points where name like 'Hidden%'));
-savepoint s0;
+  (select day_number is null and notes is null from public.stop_points where name like 'Hidden%'));
+select pg_temp.expect('start point saved with its position, end point with a name only',
+  (select start_name = 'Nairobi' and start_lat = -1.286 and start_lng = 36.817 and end_name = 'Nakuru town' and end_lat is null and end_lng is null
+   from public.trips where id = :'trip_id'));
 do $$ begin
-  perform public.create_trip('Bad link', 'Nakuru', '2027-01-10', '2027-01-12', null, false, '[{"name":"x","type":"food","url":"javascript:alert(1)"}]');
-  raise notice 'FAIL : javascript link accepted';
-exception when check_violation then raise notice 'PASS : only http(s) links accepted'; end $$;
-rollback to s0;
+  perform public.create_trip('Half a pin', 'Nakuru', '2027-01-10', '2027-01-12', null, false, '[]', '{"name":"x","lat":1}');
+  raise notice 'FAIL : start point with half a position accepted';
+exception when check_violation then raise notice 'PASS : a start point needs a whole position or none'; end $$;
+select public.create_trip('Own words', 'Nakuru', '2027-01-10', '2027-01-12', null, false, '[{"name":"Hot springs","type":" Swimming spot "}]') as custom_id \gset
+select pg_temp.expect('a stop type can be typed in, and is trimmed', (select type = 'Swimming spot' from public.stop_points where trip_id = :'custom_id'));
+do $$ begin
+  perform public.create_trip('No type', 'Nakuru', '2027-01-10', '2027-01-12', null, false, '[{"name":"x","type":"  "}]');
+  raise notice 'FAIL : empty stop type accepted';
+exception when check_violation then raise notice 'PASS : a stop type cannot be empty'; end $$;
+do $$ begin
+  perform public.create_trip('Long type', 'Nakuru', '2027-01-10', '2027-01-12', null, false, jsonb_build_array(jsonb_build_object('name', 'x', 'type', repeat('a', 41))));
+  raise notice 'FAIL : 41-character stop type accepted';
+exception when check_violation then raise notice 'PASS : a stop type is at most 40 characters'; end $$;
+delete from public.trips where id = :'custom_id';
 
 -- ---------- safe editing ----------
 select updated_at as loaded_at from public.trips where id = :'trip_id' \gset
 select public.update_trip(:'trip_id', 'Rift Valley weekend', 'Nakuru', '2027-01-10', '2027-01-12', 'private notes', false,
-  '[{"name":"Naivasha","type":"food"},{"name":"Hidden_Falls 100%","type":"sight"}]', :'loaded_at');
+  '[{"name":"Naivasha","type":"food"},{"name":"Hidden_Falls 100%","type":"sight"}]', :'loaded_at',
+  '{"name":"Nairobi","lat":-1.286,"lng":36.817}', '{"name":"Nakuru town"}');
 select pg_temp.expect('edit with the current version succeeds', (select updated_at > :'loaded_at' from public.trips where id = :'trip_id'));
 select set_config('t.stale', :'loaded_at', true);
 do $$ begin
@@ -60,6 +73,7 @@ select pg_temp.expect('private trip still hidden from others', (select count(*) 
 select pg_temp.expect('others cannot read share tokens', (select count(*) from public.trip_shares) = 0);
 select pg_temp.expect('link opens the trip', (select public.get_shared_trip(:'share_token') ->> 'name') = 'Rift Valley weekend');
 select pg_temp.expect('link includes stops in order', (select jsonb_array_length(public.get_shared_trip(:'share_token') -> 'stop_points')) = 2);
+select pg_temp.expect('link includes the start point', (select public.get_shared_trip(:'share_token') ->> 'start_name') = 'Nairobi');
 select pg_temp.expect('wrong link opens nothing', public.get_shared_trip(gen_random_uuid()) is null);
 savepoint s2;
 do $$ begin
@@ -86,6 +100,7 @@ exception when insufficient_privilege then raise notice 'PASS : cannot copy a pr
 select public.copy_trip(:'trip_id', :'share_token') as copy_id \gset
 select pg_temp.expect('copy belongs to the copier, is private and renamed',
   (select user_id = '00000000-0000-0000-0000-00000000000b' and not is_public and name = 'Copy of Rift Valley weekend' from public.trips where id = :'copy_id'));
+select pg_temp.expect('copy keeps the start and end points', (select start_name = 'Nairobi' and start_lat = -1.286 and end_name = 'Nakuru town' from public.trips where id = :'copy_id'));
 select pg_temp.expect('copy has the stops', (select count(*) from public.stop_points where trip_id = :'copy_id') = 2);
 
 -- ---------- search ----------

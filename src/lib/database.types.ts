@@ -1,4 +1,4 @@
-// Matches supabase/migrations/ (0001 to 0008).
+// Matches supabase/migrations/ (0001 to 0010).
 // Once your Supabase project exists, replace this file with the generated version:
 //   npx supabase gen types typescript --project-id <your-ref> > src/lib/database.types.ts
 
@@ -6,7 +6,11 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 
 export type ConnectionStatus = 'pending' | 'accepted'
 
-export type StopType = 'fuel' | 'food' | 'sleep' | 'sight' | 'other'
+/** A ready-made type ('fuel', 'food', 'sleep', 'sight', 'other') or the user's own words. */
+export type StopType = string
+
+/** A trip's start or end as sent to create_trip / update_trip. */
+export type RoutePointInput = { name: string; lat: number | null; lng: number | null }
 
 /** One stop as sent to create_trip / update_trip. */
 export type StopInput = {
@@ -14,9 +18,9 @@ export type StopInput = {
   type: StopType
   lat?: number | null
   lng?: number | null
-  stop_date?: string | null
+  day?: number | null
   notes?: string | null
-  url?: string | null
+  photos?: string[]
 }
 
 type StopRow = {
@@ -27,9 +31,9 @@ type StopRow = {
   type: StopType
   lat: number | null
   lng: number | null
-  stop_date: string | null
+  day_number: number | null
   notes: string | null
-  url: string | null
+  photos: string[]
 }
 
 export interface Database {
@@ -53,28 +57,34 @@ export interface Database {
           user_id: string
           location_id: number
           name: string
-          start_date: string
-          end_date: string
+          start_date: string | null
+          end_date: string | null
           notes: string | null
           is_public: boolean
           created_at: string
           updated_at: string
           posted_at: string | null
+          start_name: string | null
+          start_lat: number | null
+          start_lng: number | null
+          end_name: string | null
+          end_lat: number | null
+          end_lng: number | null
         }
         Insert: {
           user_id?: string
           location_id: number
           name: string
-          start_date: string
-          end_date: string
+          start_date: string | null
+          end_date: string | null
           notes?: string | null
           is_public?: boolean
         }
         Update: {
           location_id?: number
           name?: string
-          start_date?: string
-          end_date?: string
+          start_date?: string | null
+          end_date?: string | null
           notes?: string | null
           is_public?: boolean
         }
@@ -92,9 +102,9 @@ export interface Database {
           type: StopType
           lat?: number | null
           lng?: number | null
-          stop_date?: string | null
+          day_number?: number | null
           notes?: string | null
-          url?: string | null
+          photos?: string[]
         }
         Update: {
           position?: number
@@ -102,9 +112,9 @@ export interface Database {
           type?: StopType
           lat?: number | null
           lng?: number | null
-          stop_date?: string | null
+          day_number?: number | null
           notes?: string | null
-          url?: string | null
+          photos?: string[]
         }
         Relationships: [
           { foreignKeyName: 'stop_points_trip_id_fkey'; columns: ['trip_id']; referencedRelation: 'trips'; referencedColumns: ['id'] },
@@ -157,11 +167,13 @@ export interface Database {
         Args: {
           p_name: string
           p_location: string
-          p_start: string
-          p_end: string
+          p_start: string | null
+          p_end: string | null
           p_notes?: string | null
           p_is_public?: boolean
           p_stops?: StopInput[]
+          p_start_point?: RoutePointInput | null
+          p_end_point?: RoutePointInput | null
         }
         Returns: string
       }
@@ -170,12 +182,14 @@ export interface Database {
           p_trip_id: string
           p_name: string
           p_location: string
-          p_start: string
-          p_end: string
+          p_start: string | null
+          p_end: string | null
           p_notes?: string | null
           p_is_public?: boolean
           p_stops?: StopInput[]
           p_expected_updated_at?: string | null
+          p_start_point?: RoutePointInput | null
+          p_end_point?: RoutePointInput | null
         }
         Returns: undefined
       }
@@ -196,8 +210,8 @@ export interface Database {
         Returns: {
           id: string
           name: string
-          start_date: string
-          end_date: string
+          start_date: string | null
+          end_date: string | null
           location_name: string
           user_id: string
           username: string
@@ -209,8 +223,14 @@ export interface Database {
           like_count: number
           comment_count: number
           liked_by_me: boolean
+          cover_photo: string | null
+          day_count: number | null
           total_count: number
         }[]
+      }
+      trip_map_pins: {
+        Args: { p_mine?: boolean }
+        Returns: { id: string; name: string; location_name: string; username: string; lat: number; lng: number; stop_count: number }[]
       }
       mark_conversation_read: { Args: { p_other: string }; Returns: undefined }
       list_conversations: {

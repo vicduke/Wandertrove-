@@ -5,7 +5,7 @@ Plan trips, add stops, see them on a map, and come back to them. React + TypeScr
 ## Setup
 
 1. Create a project at supabase.com.
-2. In its SQL editor, run the files in `supabase/migrations/` in order (0001 to 0008), then the files in `supabase/tests/` (every line should say PASS).
+2. In its SQL editor, run the files in `supabase/migrations/` in order (0001 to 0010), then the files in `supabase/tests/` (every line should say PASS).
 3. In Authentication settings, decide whether email confirmation is on (the sign-up page handles both). Under Authentication -> URL Configuration, set the Site URL to where the app runs and add `<that address>/reset-password` to the redirect URLs, or password-reset emails will not link back to the app.
 4. `cp .env.example .env` and fill in the project URL and the **public** anon key. Never use the `service_role` key here.
 5. `npm install`, then `npm run dev`.
@@ -17,9 +17,9 @@ Plan trips, add stops, see them on a map, and come back to them. React + TypeScr
 
 ## What it does
 
-- **Trips**: create, edit, duplicate and delete trips. "My trips" is split into Upcoming and Past, ten per page.
-- **Stops**: each has a name and type, and optionally a day, a note and a link. Reorder by dragging the handle, with the Up/Down buttons, or with the keyboard (focus the handle, Space, arrow keys, Space).
-- **Map**: put a stop on the map by name ("Find on map") or by tapping the map ("Place by hand"). The trip page shows the route and straight-line distances.
+- **Trips**: create, edit, duplicate and delete trips. Dates are optional, so a trip can be shared as an idea before it has any. "My trips" is split into Upcoming and Past, ten per page.
+- **Stops**: each has a name and a type (pick one or type your own), and optionally a day (Day 1, Day 2), a note and up to 6 pictures. Reorder by dragging the handle, with the Up/Down buttons, or with the keyboard (focus the handle, Space, arrow keys, Space).
+- **Map**: put a stop on the map by name ("Find on map") or by tapping the map ("Place by hand"). Finding a place fills in a short two-part name. A trip can also have a start point and an end point; the form shows the route so far with the total distance at the bottom, and the trip page shows the whole route (start, stops, end) with straight-line distances. The route map can be opened full screen and can show where you are and how far you are from the nearest place on the route. Explore and My trips both have a Map view with one pin per trip. Maps open on Kenya and place search looks in Kenya first.
 - **Sharing**: make a trip public (listed on Explore), or create a share link that lets anyone with the link view it without it being listed. Turning the link off kills it for good.
 - **Explore (the feed)**: trips people have posted, newest first. Each post shows who posted it, a preview of the notes, and buttons to like, comment, share the link, or send it to a connection. Search by trip name, place or stop name; sort (including "Most liked"); filter by date or to "only people I am connected with". "Post a trip" publishes one of your private trips. Anyone can save a copy of a public trip to their own list.
 - **Comments**: on every posted trip. You can delete your own; a trip's owner can delete any comment on their trip.
@@ -71,4 +71,6 @@ GitHub Actions (`.github/workflows/ci.yml`) runs the checks, the SQL security te
 - [x] Phase 5b: mobile and accessibility pass, stop map
 - [x] Phase 5c: password reset, hand-placed pins, safe editing, account deletion, stop details, better Explore, public profiles, copy, share links, distances, drag to reorder, Upcoming/Past, offline
 - [x] Phase 5d: social feed (post, like, comment, share), connections, private messages with trip sharing
+- [x] Phase 5e: start and end points, route map while editing, custom stop types, Done/Planned badges on Explore
+- [x] Phase 5f: trips without dates, Day numbers, stop pictures, full-screen map with live position, trips-on-a-map views, Kenya-first maps, new look, faster loading
 - [ ] Phase 6: deploy, production Supabase project

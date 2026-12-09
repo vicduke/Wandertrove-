@@ -29,9 +29,9 @@ select pg_temp.expect('no leftover stops', (select count(*) from public.stop_poi
 -- a bad stop type rolls the whole edit back
 savepoint s1;
 do $$ begin
-  perform public.update_trip(current_setting('t.trip')::uuid, 'Should not stick', 'Mombasa', '2027-02-01', '2027-02-05', null, true, '[{"name":"x","type":"nope"}]');
-  raise notice 'FAIL : bad stop type accepted';
-exception when check_violation then raise notice 'PASS : bad stop type rejected'; end $$;
+  perform public.update_trip(current_setting('t.trip')::uuid, 'Should not stick', 'Mombasa', '2027-02-01', '2027-02-05', null, true, '[{"name":"x","type":" "}]');
+  raise notice 'FAIL : empty stop type accepted';
+exception when check_violation then raise notice 'PASS : empty stop type rejected'; end $$;
 rollback to s1;
 select pg_temp.expect('failed edit changed nothing', (select name from public.trips) = 'New name' and (select count(*) from public.stop_points) = 2);
 

@@ -25,7 +25,7 @@ export function ProfilePage() {
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-2xl font-bold">Profile</h1>
+        <h1 className="page-title">Profile</h1>
         <Link to={`/u/${profile.username}`} className="link text-sm">
           View your public page
         </Link>

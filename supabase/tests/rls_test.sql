@@ -61,9 +61,9 @@ do $$ begin
 exception when check_violation then raise notice 'PASS : end before start rejected'; end $$;
 rollback to s1;
 do $$ begin
-  perform public.create_trip('bad stop', 'Nairobi', '2027-02-01', '2027-02-02', null, false, '[{"name":"x","type":"nope"}]');
-  raise notice 'FAIL : bad stop type accepted';
-exception when check_violation then raise notice 'PASS : bad stop type rejected'; end $$;
+  perform public.create_trip('bad stop', 'Nairobi', '2027-02-01', '2027-02-02', null, false, '[{"name":"x","type":" "}]');
+  raise notice 'FAIL : empty stop type accepted';
+exception when check_violation then raise notice 'PASS : empty stop type rejected'; end $$;
 rollback to s1;
 select pg_temp.expect('failed save left no trip behind', (select count(*) from public.trips where user_id = '00000000-0000-0000-0000-00000000000b') = 0);
 

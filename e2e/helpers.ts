@@ -66,7 +66,7 @@ export async function fillTripForm(page: Page, t: TripInput) {
   for (const [i, stop] of stops.entries()) {
     await page.getByRole('button', { name: 'Add stop' }).click()
     await page.getByLabel(`Stop ${i + 1} name`).fill(stop.name)
-    if (stop.type) await page.getByLabel('Type').nth(i).selectOption(stop.type)
+    if (stop.type) await page.getByLabel('Type', { exact: true }).nth(i).selectOption(stop.type)
   }
   if (t.isPublic) await page.getByLabel(/make this trip public/i).check()
 }

@@ -2,15 +2,16 @@
 
 @layer base {
   body {
-    @apply bg-stone-100 text-stone-900 antialiased;
+    @apply bg-[#f6f2ea] text-stone-900 antialiased;
+  }
+  h1,
+  h2 {
+    @apply tracking-tight;
   }
 
   /* One clear keyboard focus style everywhere. */
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-amber-700;
-  }
-  header :focus-visible {
-    @apply outline-white;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -28,34 +29,54 @@
 @layer components {
   /* Buttons are at least 44px tall on touch screens. */
   .btn {
-    @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded px-4 py-2 font-medium disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-10;
+    @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-4 py-2 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-10;
   }
   .btn-sm {
     @apply px-3 text-sm sm:min-h-9;
   }
   .btn-primary {
-    @apply bg-amber-800 text-white hover:bg-amber-900;
+    @apply bg-amber-800 text-white shadow-sm hover:bg-amber-900;
   }
   .btn-secondary {
-    @apply border border-stone-400 bg-white text-stone-900 hover:border-amber-700;
+    @apply border border-stone-300 bg-white text-stone-900 shadow-sm hover:border-amber-700 hover:bg-amber-50;
   }
   .btn-danger {
-    @apply border border-red-400 bg-white text-red-700 hover:bg-red-50;
+    @apply border border-red-300 bg-white text-red-700 shadow-sm hover:bg-red-50;
   }
   .input {
-    @apply mt-1 min-h-11 w-full rounded border border-stone-400 bg-white px-3 py-2 aria-[invalid=true]:border-red-600 sm:min-h-10;
+    @apply mt-1 min-h-11 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 shadow-sm placeholder:text-stone-400 focus:border-amber-700 aria-[invalid=true]:border-red-600 sm:min-h-10;
   }
   .link {
-    @apply text-amber-800 underline hover:text-amber-950;
+    @apply text-amber-800 underline decoration-amber-800/40 underline-offset-2 hover:text-amber-950 hover:decoration-amber-950;
   }
   .card {
-    @apply rounded border border-stone-300 bg-white;
+    @apply rounded-xl border border-stone-200 bg-white shadow-sm;
+  }
+  .card-link {
+    @apply transition hover:border-amber-600 hover:shadow-md;
   }
   .badge-public {
-    @apply shrink-0 rounded bg-green-100 px-2 py-0.5 text-xs text-green-800;
+    @apply shrink-0 rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-800;
+  }
+  .badge {
+    @apply shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium;
+  }
+  /* Small facts about a trip: where, when, how many stops. */
+  .chip {
+    @apply inline-flex max-w-full items-center gap-1 rounded-full bg-stone-100 px-2.5 py-1 text-xs break-words text-stone-700;
   }
   .empty {
-    @apply rounded border border-dashed border-stone-400 p-6 text-center text-stone-600;
+    @apply rounded-xl border border-dashed border-stone-300 bg-white/60 p-6 text-center text-stone-600;
+  }
+  .page-title {
+    @apply text-2xl font-bold sm:text-3xl;
+  }
+  /* The "List / Map" and "Upcoming / Past / Map" switches. */
+  .tabs {
+    @apply mb-4 inline-flex max-w-full flex-wrap gap-1 rounded-xl bg-stone-200/70 p-1;
+  }
+  .tab {
+    @apply inline-flex min-h-11 items-center rounded-lg px-4 text-sm text-stone-700 hover:text-stone-950 aria-[current=page]:bg-white aria-[current=page]:font-semibold aria-[current=page]:text-amber-900 aria-[current=page]:shadow-sm sm:min-h-9;
   }
 }
 
@@ -70,4 +91,20 @@
   line-height: 24px;
   text-align: center;
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+}
+/* The start and end of the route look different from the numbered stops (and carry the letters S and E). */
+.leaflet-marker-icon.stop-pin.pin-start {
+  background: #166534;
+}
+.leaflet-marker-icon.stop-pin.pin-end {
+  background: #1c1917;
+}
+/* One pin per trip on the "trips on a map" view. */
+.leaflet-marker-icon.stop-pin.pin-trip {
+  background: #b45309;
+  font-size: 11px;
+  line-height: 22px;
+}
+.leaflet-container {
+  font: inherit;
 }
